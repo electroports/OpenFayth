@@ -21,5 +21,6 @@ game-abi = { path = "../game-abi" }
 ffx-assets = { path = "../ffx-assets" }
 # Native sound player (FFX_NATIVE_SOUND=1).
 ffx-sound = { path = "../ffx-sound" }
-# Audio output: SDL2 is loaded at run time (no development library needed).
+# Audio output: SDL2 is loaded at run time on desktop/Android, statically linked on iOS.
+[target.'cfg(not(target_os = "ios"))'.dependencies]
 libloading = "0.8"

@@ -1,4 +1,4 @@
-//! Android entry point: SDLActivity loads libmain.so and calls `SDL_main`.
+//! Mobile entry point: Android SDLActivity (`libmain.so`) and iOS `SDL_UIKitRunApp` (`libmain.a`) call `SDL_main`.
 include!("main.rs");
 
 /// Android throws stdout and stderr away: keep them in a dated file, which the "Share last log" button sends.
@@ -38,4 +38,10 @@ pub unsafe extern "C" fn SDL_main(_argc: c_int, _argv: *mut *mut c_char) -> c_in
         Err(e) => eprintln!("cannot start the game thread: {e}"),
     }
     0
+}
+
+#[cfg(target_os = "ios")]
+#[no_mangle]
+pub unsafe extern "C" fn SDL_main(_argc: c_int, _argv: *mut *mut c_char) -> c_int {
+    ios_runtime::sdl_main()
 }

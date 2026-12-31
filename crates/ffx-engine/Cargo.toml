@@ -16,5 +16,5 @@ ffx-packs = { path = "../ffx-packs" }
 fontdue = "0.9"
 wgpu = { version = "24", default-features = false, features = ["wgsl"] }
 
-[target.'cfg(target_os = "macos")'.dependencies]
+[target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
 wgpu = { version = "24", default-features = false, features = ["wgsl", "metal"] }

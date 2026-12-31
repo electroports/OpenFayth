@@ -1,6 +1,6 @@
 # OpenFayth
 
-Play **Final Fantasy X** (PlayStation 2, European version) as a real program on **Windows, Linux, Linux handhelds, Android and, in beta, macOS**. No emulator.
+Play **Final Fantasy X** (PlayStation 2, European version) as a real program on **Windows, Linux, Linux handhelds, Android, macOS (beta) and iOS (ARM64, Apple Metal, no JIT)**. No emulator.
 
 **You need your own disc.** Nothing from the game is included here: OpenFayth builds the game on *your* computer, from *your* disc image.
 
@@ -22,6 +22,7 @@ That's all. There is nothing else to install.
 | **Linux** | double-click `OpenFayth` |
 | **Mac** (Apple chip, beta) | double-click `OpenFayth`; the first time, macOS refuses: *System Settings > Privacy & Security > Open Anyway* |
 | **Android** | copy `OpenFayth.apk` and your disc image to the phone, open the APK, choose the disc image, then **Play** |
+| **iOS** (iPhone / iPad, ARM64) | build and sign with Xcode on a Mac (`./ios/build.sh --all`), then copy your disc image as `game.iso` into the app's **Files** folder; see [ios/README.md](ios/README.md) |
 | **Linux handheld** (ARM) | copy the folder to the memory card, start `launch.sh` |
 
 ## In the game
@@ -111,6 +112,7 @@ not imitated.
 | Windows x86-64 | Vulkan | played by the authors (cross-compiled from Linux) |
 | Linux x86-64 | Vulkan, OpenGL ES | used for development, mostly with a software graphics driver |
 | macOS (Apple chip) | Metal | beta: built and shaders tested on GitHub's Macs, **not played yet**; testers wanted |
+| iOS (ARM64, iOS 16–27) | Metal | native ARM64 port (no JIT, static SDL2, `UIWindowScene`, MFi/GameSir/DualSense + touch overlay); tested on iPhone 18 Pro Max; see [ios/README.md](ios/README.md) |
 | Linux handheld (ARM64) | OpenGL ES | played by the authors at the game's normal speed |
 | Android (ARM64) | OpenGL ES, Vulkan | experimental, tried by the authors on one phone, with both OpenGL ES and Vulkan |
 | anything else | | not tested |

@@ -175,9 +175,9 @@ pub fn choose(p: &Path) -> Result<(), String> {
 /// All at the end of the program: relaunches it on the chosen state. Only returns if there is none, or if the relaunch fails.
 pub fn relaunch() {
     let Some(p) = RESUME.lock().unwrap().take() else { return };
-    #[cfg(target_os = "android")]
+    #[cfg(any(target_os = "android", target_os = "ios"))]
     {
-        // The launcher activity watches this file and restarts the game on the saved state.
+        // Mobile shells cannot exec() a new process directly; write the requested state path for the next launch.
         let dir = std::env::var_os("FFX_DATA_DIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
         let request = dir.join("resume.txt");
         match std::fs::write(&request, p.to_string_lossy().as_bytes()) {
@@ -186,7 +186,7 @@ pub fn relaunch() {
         }
         return;
     }
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         let Ok(moi) = std::env::current_exe() else { return };
         eprintln!("STATES: resuming {}", p.display());

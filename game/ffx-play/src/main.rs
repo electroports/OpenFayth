@@ -28,13 +28,17 @@ mod settings;
 mod ui_text;
 mod update;
 mod self_update;
+#[cfg(target_os = "ios")]
+mod ios_runtime;
 
 use std::cell::RefCell;
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
+#[cfg(not(target_os = "ios"))]
 use std::mem::ManuallyDrop;
 use std::rc::Rc;
 
 use ffx_dispatch::{dispatch, Ctx};
+#[cfg(not(target_os = "ios"))]
 use libloading::Library;
 use ps2_elf::Elf;
 use ps2_rt::frontend::{self, Actions, Frame, Stats, BTN_BOTTOM, BTN_SQUARE, BTN_CROSS, BTN_RIGHT, BTN_LEFT, BTN_TOP, BTN_L1, BTN_L2, BTN_L3, BTN_R1, BTN_R2, BTN_R3, BTN_ROUND, BTN_SELECT, BTN_START, BTN_TRIANGLE};
@@ -47,8 +51,26 @@ const SDL_WINDOW_SHOWN: u32 = 0x0000_0004;
 const SDL_WINDOW_OPENGL: u32 = 0x2;
 /// Without it, SDL gives every Android window to OpenGL and Vulkan cannot use it.
 const SDL_WINDOW_VULKAN: u32 = 0x1000_0000;
-/// Android: the game is on screen again, with a new drawing surface.
+/// Mobile lifecycle events (iOS and Android).
+#[allow(dead_code)]
+const SDL_APP_TERMINATING: u32 = 0x101;
+#[allow(dead_code)]
+const SDL_APP_WILLENTERBACKGROUND: u32 = 0x103;
+#[allow(dead_code)]
+const SDL_APP_DIDENTERBACKGROUND: u32 = 0x104;
+#[allow(dead_code)]
+const SDL_APP_WILLENTERFOREGROUND: u32 = 0x105;
 const SDL_APP_DIDENTERFOREGROUND: u32 = 0x106;
+#[allow(dead_code)]
+const SDL_CONTROLLERDEVICEADDED: u32 = 0x653;
+#[allow(dead_code)]
+const SDL_CONTROLLERDEVICEREMOVED: u32 = 0x654;
+#[allow(dead_code)]
+const SDL_FINGERDOWN: u32 = 0x700;
+#[allow(dead_code)]
+const SDL_FINGERUP: u32 = 0x701;
+#[allow(dead_code)]
+const SDL_FINGERMOTION: u32 = 0x702;
 const SDL_WINDOW_METAL: u32 = 0x2000_0000;
 const SDL_WINDOW_ALLOW_HIGHDPI: u32 = 0x2000;
 const SDL_WINDOW_RESIZABLE: u32 = 0x20;
@@ -139,23 +161,41 @@ const GC_AXIS_RIGHTY: c_int = 3;
 const GC_AXIS_TRIGGERLEFT: c_int = 4;
 const GC_AXIS_TRIGGERRIGHT: c_int = 5;
 
+#[cfg(not(target_os = "ios"))]
 type FnInit = unsafe extern "C" fn(u32) -> c_int;
+#[cfg(not(target_os = "ios"))]
 type FnErrStr = unsafe extern "C" fn() -> *const c_char;
+#[cfg(not(target_os = "ios"))]
 type FnCreateWindow = unsafe extern "C" fn(*const c_char, c_int, c_int, c_int, c_int, u32) -> *mut c_void;
+#[cfg(not(target_os = "ios"))]
 type FnVoid1 = unsafe extern "C" fn(*mut c_void);
+#[cfg(not(target_os = "ios"))]
 type FnRet1 = unsafe extern "C" fn(*mut c_void) -> c_int;
+#[cfg(not(target_os = "ios"))]
 type FnPollEvent = unsafe extern "C" fn(*mut c_void) -> c_int;
+#[cfg(not(target_os = "ios"))]
 type FnKeyboardState = unsafe extern "C" fn(*mut c_int) -> *const u8;
+#[cfg(not(target_os = "ios"))]
 type FnRetI = unsafe extern "C" fn() -> c_int;
+#[cfg(not(target_os = "ios"))]
 type FnIsGc = unsafe extern "C" fn(c_int) -> c_int;
+#[cfg(not(target_os = "ios"))]
 type FnGcOpen = unsafe extern "C" fn(c_int) -> *mut c_void;
+#[cfg(not(target_os = "ios"))]
 type FnGcButton = unsafe extern "C" fn(*mut c_void, c_int) -> u8;
+#[cfg(not(target_os = "ios"))]
 type FnGcAxis = unsafe extern "C" fn(*mut c_void, c_int) -> i16;
+#[cfg(not(target_os = "ios"))]
 type FnGcName = unsafe extern "C" fn(*mut c_void) -> *const c_char;
+#[cfg(not(target_os = "ios"))]
 type FnGetDriver = unsafe extern "C" fn() -> *const c_char;
+#[cfg(not(target_os = "ios"))]
 type FnSize = unsafe extern "C" fn(*mut c_void, *mut c_int, *mut c_int);
+#[cfg(not(target_os = "ios"))]
 type FnFlags = unsafe extern "C" fn(*mut c_void) -> u32;
+#[cfg(not(target_os = "ios"))]
 type FnTitle = unsafe extern "C" fn(*mut c_void, *const c_char);
+#[cfg(not(target_os = "ios"))]
 type FnFullScreen = unsafe extern "C" fn(*mut c_void, u32) -> c_int;
 
 #[repr(align(8))]
@@ -170,6 +210,7 @@ struct SdlEvent {
 /// combinations (`offscreen`/`dummy` test driver, Windows) although all the
 /// useful work is already written. Leaving the library mapped until the end
 /// of the process costs nothing (the kernel frees it) and avoids this exit crash.
+#[cfg(not(target_os = "ios"))]
 struct Sdl {
     lib: ManuallyDrop<Library>,
     win: *mut c_void,
@@ -202,6 +243,7 @@ struct Sdl {
     f_pump: unsafe extern "C" fn(),
 }
 
+#[cfg(not(target_os = "ios"))]
 fn sym<'a, T>(lib: &'a Library, name: &[u8]) -> Result<T, String>
 where
     T: Copy,
@@ -213,6 +255,7 @@ where
     }
 }
 
+#[cfg(not(target_os = "ios"))]
 impl Sdl {
     fn load() -> Result<Self, String> {
         let names_value: Vec<String> = match std::env::var("FFX_PLAY_SDL") {
@@ -535,6 +578,7 @@ impl Sdl {
     }
 }
 
+#[cfg(not(target_os = "ios"))]
 impl Sdl {
     /// [0, 0]: window reduced (SDL then keeps the old size, but the surface is empty).
     fn window_size(&self) -> [u32; 2] {
@@ -601,6 +645,7 @@ fn window_follows_the_picture() {
     assert_eq!(window_for([3840, 2160], [1920, 1040]), [1778, 1000]);
 }
 
+#[cfg(not(target_os = "ios"))]
 impl Drop for Sdl {
     fn drop(&mut self) {
         unsafe {
@@ -612,6 +657,62 @@ impl Drop for Sdl {
             }
             (self.f_quit)();
         }
+    }
+}
+
+#[cfg(target_os = "ios")]
+struct Sdl {
+    f_pump: fn(),
+}
+
+#[cfg(target_os = "ios")]
+fn ios_noop_pump() {}
+
+#[cfg(target_os = "ios")]
+impl Sdl {
+    fn load() -> Result<Self, String> {
+        Ok(Sdl { f_pump: ios_noop_pump })
+    }
+
+    fn poll(&mut self, keys: &mut Vec<usize>) -> bool {
+        if ios_runtime::IOS_MENU_REQ.swap(false, std::sync::atomic::Ordering::Relaxed) {
+            keys.push(SC_F2);
+        }
+        ios_runtime::quit_requested()
+    }
+
+    fn read_pad(&mut self, _keys: &[usize]) -> u16 {
+        ios_runtime::IOS_PAD.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    fn read_sticks(&mut self) -> Option<[u8; 4]> {
+        let packed = ios_runtime::IOS_STICKS.load(std::sync::atomic::Ordering::Relaxed);
+        if (packed >> 32) == 0 {
+            return None;
+        }
+        Some([
+            ((packed >> 24) & 0xff) as u8,
+            ((packed >> 16) & 0xff) as u8,
+            ((packed >> 8) & 0xff) as u8,
+            (packed & 0xff) as u8,
+        ])
+    }
+
+    fn window_size(&self) -> [u32; 2] {
+        [
+            ios_runtime::IOS_WIN_W.load(std::sync::atomic::Ordering::Relaxed),
+            ios_runtime::IOS_WIN_H.load(std::sync::atomic::Ordering::Relaxed),
+        ]
+    }
+
+    fn fit(&self) {}
+    fn hide(&self) {}
+    fn title(&self, _text_value: &str) {}
+    fn in_full_screen(&self) -> bool { true }
+    fn full_toggle_screen(&self) {}
+
+    fn metal_layer(&self) -> *mut c_void {
+        ios_runtime::IOS_LAYER.load(std::sync::atomic::Ordering::Acquire) as *mut c_void
     }
 }
 
@@ -717,8 +818,8 @@ fn fatal(msg: String) -> ! {
 }
 
 /// Message window under Windows and macOS, where the console may be hidden or redirected. Elsewhere, the log is enough.
+#[cfg(any(windows, target_os = "macos"))]
 fn box_error(msg: &str) {
-    if !cfg!(any(windows, target_os = "macos")) { return; }
     let (Ok(title), Ok(text_value)) = (CString::new("Final Fantasy X"), CString::new(msg)) else { return };
     // SAFETY: public SDL2 signature (0x10 = error); usable even without `SDL_Init`. Library never unloaded.
     unsafe {
@@ -728,6 +829,9 @@ fn box_error(msg: &str) {
         }
     }
 }
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn box_error(_msg: &str) {}
 
 /// Trials: `FFX_MENU_TEST=<vbl>:<keys>` opens the menu at this VBL (H, B, G, D: arrows; f: picture without the menu;
 /// w: waits for the end of the download of an update).
@@ -969,6 +1073,10 @@ impl App {
 
     /// Called at each VBlank: inputs, settings, then the picture of the native engine.
     fn on_frame(&mut self, f: Frame<'_>, act: &mut Actions) {
+        #[cfg(target_os = "ios")]
+        while engine::PAUSED_IN_BG.load(std::sync::atomic::Ordering::Relaxed) && !ios_runtime::quit_requested() {
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
         self.presented += 1;
         self.last_stats = Some(f.stats.clone());
         let mut keys = Vec::new();
@@ -998,6 +1106,9 @@ impl App {
         // Cross skips the logos, like START.
         let front = if engine::active_value() { engine::front_screen() } else { None };
         // Phones and handhelds show or have the buttons themselves.
+        #[cfg(target_os = "ios")]
+        engine::KEYBOARD_ONLY.store(false, std::sync::atomic::Ordering::Relaxed);
+        #[cfg(not(target_os = "ios"))]
         engine::KEYBOARD_ONLY.store(!self.handheld && self.sdl.as_ref().is_some_and(|s| s.gc.is_null()), std::sync::atomic::Ordering::Relaxed);
         if front == Some(engine::Front::Logos) && self.pad & BTN_CROSS != 0 { self.pad = self.pad & !BTN_CROSS | BTN_START; }
         let mods = settings::choice().mods;
@@ -1065,6 +1176,11 @@ impl App {
         }
         let speed = format!("{:.0} FPS  GPU {} %  CPU {:.0} %  RAM {} {}", self.fps.map_or(0.0, |f| f.2), self.measurements_value.gpu.map_or("?".into(), |g| g.to_string()), self.measurements_value.cpu, self.measurements_value.ram, ui_text::megabytes());
         let finished = self.engine_value.as_ref().is_some_and(|m| m.image_finished());
+        #[cfg(target_os = "ios")]
+        let sending = self.engine_value
+            .get_or_insert_with(|| engine::Thread::start_value(sdl.and_then(|s| engine::display_value_ios(s.metal_layer()))))
+            .image(vbl, ppm, size_value, &speed, &pump);
+        #[cfg(not(target_os = "ios"))]
         let sending = self.engine_value
             .get_or_insert_with(|| engine::Thread::start_value(sdl.and_then(|s| engine::display_value(&s.lib, s.win))))
             .image(vbl, ppm, size_value, &speed, &pump);
@@ -1136,7 +1252,7 @@ fn main() {
         }
     }
     eprintln!("OpenFayth {}", env!("CARGO_PKG_VERSION"));
-    let command: Vec<String> = if cfg!(target_os = "android") { Vec::new() } else { std::env::args().collect() };
+    let command: Vec<String> = if cfg!(any(target_os = "android", target_os = "ios")) { Vec::new() } else { std::env::args().collect() };
     if let Some(i) = command.iter().position(|a| a == "--extract-language") {
         let code = match command.get(i + 1) {
             Some(iso) => extract_language(iso),
@@ -1144,6 +1260,7 @@ fn main() {
         };
         std::process::exit(code);
     }
+    #[cfg(not(target_os = "ios"))]
     if command.iter().any(|a| a == "--display-test") {
         let done = Sdl::load().and_then(|s| {
             unsafe { (s.f_pump)() };
@@ -1223,8 +1340,8 @@ fn main() {
 
     import_saves::at_start();
     live_language::want(settings::choice().language);
-    // Android asks from its own home screen; trials without a window never go on the internet.
-    if settings::choice().updates && (std::env::var_os("FFX_TEST_UPDATE").is_some() || !cfg!(target_os = "android") && std::env::var_os("FFX_PLAY_MAX_VBL").is_none()) { update::ask(self_update::look); }
+    // Mobile shells handle updates outside the game process; trials without a window never go on the internet.
+    if settings::choice().updates && (std::env::var_os("FFX_TEST_UPDATE").is_some() || !cfg!(any(target_os = "android", target_os = "ios")) && std::env::var_os("FFX_PLAY_MAX_VBL").is_none()) { update::ask(self_update::look); }
     *ps2_rt::frontend::EACH_VBLANK.lock().unwrap() = Some(live_language::tick);
     let entry = match std::env::var("FFX_SNAPSHOT_LOAD") {
         Ok(p) => match c.snapshot_load(&p) {

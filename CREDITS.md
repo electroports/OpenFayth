@@ -85,7 +85,12 @@ Yann Collet, through the `twox-hash` library. No pack is included.
 
 Rust libraries are downloaded by Cargo and keep their own licences; the main ones are wgpu, fontdue, libloading, png, twox-hash
 and ruzstd. `cargo metadata` lists them all. SDL2 (zlib licence) is loaded at run time and is not included in this repository; an Android package built with
-`android/build_apk.sh` bundles it, with its licence text.
+`android/build_apk.sh` or an iOS bundle built with `ios/build.sh` bundles it, with its licence text.
+
+## iOS port
+
+The UIKit scene-lifecycle patch for SDL2 on iOS 27 (`ios/sdl2-uikit-scenes.patch`) is adapted from
+[initial-d-ios](https://github.com/MoneyMike/initial-d-ios) (ps2-native-recomp iOS port).
 
 ## OpenFayth Setup
 

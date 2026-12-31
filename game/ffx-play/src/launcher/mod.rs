@@ -5,15 +5,21 @@
 //! after a "Play" click.
 
 use std::cell::RefCell;
+#[cfg(not(target_os = "ios"))]
 use std::ffi::c_int;
+#[cfg(not(target_os = "ios"))]
 use std::path::Path;
 
 pub mod capture;
+#[cfg(not(target_os = "ios"))]
 mod layout;
+#[cfg(not(target_os = "ios"))]
 mod options;
 pub mod font;
+#[cfg(not(target_os = "ios"))]
 mod ui;
 
+#[cfg(not(target_os = "ios"))]
 use options::SurroundingsReal;
 
 thread_local! {
@@ -28,6 +34,12 @@ pub fn arguments_game() -> Vec<String> {
 
 /// To call on the first line of `main()`. May end the process in
 /// three cases: `--help`, closing the interface with Esc, capture mode.
+#[cfg(target_os = "ios")]
+pub fn start_value() {}
+
+/// To call on the first line of `main()`. May end the process in
+/// three cases: `--help`, closing the interface with Esc, capture mode.
+#[cfg(not(target_os = "ios"))]
 pub fn start_value() {
     if cfg!(target_os = "android") {
         // No desktop launcher or configuration window on Android: the Java shell starts the game directly.
@@ -92,7 +104,8 @@ pub fn start_value() {
     }
 }
 
-/// Exit without SDL destructors, as `main.rs:1291-1295`.
+// Exit without SDL destructors, as `main.rs:1291-1295`.
+#[cfg(not(target_os = "ios"))]
 extern "C" {
     #[link_name = "_exit"]
     fn dry_output(code: c_int) -> !;

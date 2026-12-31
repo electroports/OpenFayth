@@ -52,8 +52,10 @@ pub struct ScreenSdl {
     context: std::cell::Cell<*mut std::ffi::c_void>,
 }
 
-/// The window has a new drawing surface: the engine thread must attach its context to it (Android, back from the home screen).
+/// The window has a new drawing surface: the engine thread must attach its context to it (Android/iOS, back from the home screen).
 pub static BACK_ON_SCREEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// iOS background pause flag: prevents submitting Metal command buffers while the app is not active.
+pub static PAUSED_IN_BG: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 // SAFETY: the window lives longer than the engine thread, the only one to use the context.
 #[cfg(any(target_os = "linux", target_os = "android"))]
 unsafe impl Send for ScreenSdl {}
@@ -95,12 +97,25 @@ pub fn gles() -> bool { cfg!(any(target_os = "linux", target_os = "android")) &&
 
 /// To call before `SDL_CreateWindow`: requests an OpenGL ES 3.0 context. Without a colour request, SDL accepts a 16-bit screen
 /// (banding in gradients); the window depth is not used, the engine has its own.
+#[cfg(not(target_os = "ios"))]
 pub fn prepare_gles(lib: &libloading::Library) {
     // SAFETY: public SDL2 signature; 21 = profile (4 = ES), 17 and 18 = version, 0 to 2 = colour bits, 6 = depth.
     unsafe { if let Ok(rule) = lib.get::<unsafe extern "C" fn(i32, i32) -> i32>(b"SDL_GL_SetAttribute\0") { for (a, v) in [(21, 4), (17, 3), (18, 0), (0, 8), (1, 8), (2, 8), (6, 0)] { rule(a, v); } } }
 }
 
+/// Display in the SDL window on iOS from an already created `CAMetalLayer*` on the UIKit main thread.
+#[cfg(target_os = "ios")]
+pub fn display_value_ios(layer: *mut std::ffi::c_void) -> Option<Display> {
+    let ptr = std::ptr::NonNull::new(layer)?;
+    // `Engine::with_window` takes the `CAMetalLayer` pointer in `ui_view`.
+    Some(Display::System(Handles(
+        RawDisplayHandle::UiKit(wgpu::rwh::UiKitDisplayHandle::new()),
+        RawWindowHandle::UiKit(wgpu::rwh::UiKitWindowHandle::new(ptr)),
+    )))
+}
+
 /// Display in the SDL window; `None`: off-screen rendering.
+#[cfg(not(target_os = "ios"))]
 pub fn display_value(lib: &libloading::Library, window: *mut std::ffi::c_void) -> Option<Display> {
     #[cfg(any(target_os = "linux", target_os = "android"))]
     if gles() {
@@ -1272,21 +1287,28 @@ fn loop_value(received: mpsc::Receiver<Request>, window: Option<Display>, progre
             &*composed
         } else { menu_layer = None; final_value };
         if let Some(e) = &mut screen {
-            // 60 pictures per second: locked to the screen, otherwise a doubled or lost picture now and then would be visible.
-            // Beyond that the screen may be overrun: do not wait for it.
-            let mode = match trial_smooth().unwrap_or(d.choice.pace_smooth()) { 0 => ModePresentation::Mailbox, 1..=60 => ModePresentation::Fifo, _ => ModePresentation::WithoutWait };
-            if mode != presentation {
-                e.change_mode(&engine_value.device, &engine_value.adapter, mode);
-                presentation = mode;
-            }
-            if e.resize(&engine_value.device, d.window_size) {
-                match e.image_next(&engine_value.device) {
-                    Ok(image) => {
-                        let parameters = ParametersPost { aspect, ..Default::default() };
-                        post.apply(&engine_value, final_value, &parameters, &Presentation::view_value(&image), e.size_value());
-                        image.present();
+            // iOS forbids GPU command submission while in the background.
+            let paused_bg = cfg!(target_os = "ios") && PAUSED_IN_BG.load(Ordering::Relaxed);
+            if !paused_bg {
+                if cfg!(target_os = "ios") && BACK_ON_SCREEN.swap(false, Ordering::Relaxed) {
+                    e.configure(&engine_value.device);
+                }
+                // 60 pictures per second: locked to the screen, otherwise a doubled or lost picture now and then would be visible.
+                // Beyond that the screen may be overrun: do not wait for it.
+                let mode = match trial_smooth().unwrap_or(d.choice.pace_smooth()) { 0 => ModePresentation::Mailbox, 1..=60 => ModePresentation::Fifo, _ => ModePresentation::WithoutWait };
+                if mode != presentation {
+                    e.change_mode(&engine_value.device, &engine_value.adapter, mode);
+                    presentation = mode;
+                }
+                if e.resize(&engine_value.device, d.window_size) {
+                    match e.image_next(&engine_value.device) {
+                        Ok(image) => {
+                            let parameters = ParametersPost { aspect, ..Default::default() };
+                            post.apply(&engine_value, final_value, &parameters, &Presentation::view_value(&image), e.size_value());
+                            image.present();
+                        }
+                        Err(error_value) => { displays_rates += 1; if displays_rates <= 10 { eprintln!("ENGINE present vbl {}: {error_value}", d.vbl); } }
                     }
-                    Err(error_value) => { displays_rates += 1; if displays_rates <= 10 { eprintln!("ENGINE present vbl {}: {error_value}", d.vbl); } }
                 }
             }
         }
@@ -1665,6 +1687,7 @@ fn blend_state(state_value: &mut ImageState, a: &ImageState, b: &mut ImageState,
 
 /// Handles of the SDL2 window (`SDL_GetWindowWMInfo`). `None` if the video system is not recognised.
 /// C structure: version (3 bytes), subsystem (u32 at +4), pointers from +8.
+#[cfg(not(target_os = "ios"))]
 pub fn handles_sdl(lib: &libloading::Library, window: *mut std::ffi::c_void) -> Option<Handles> {
     #[cfg(target_os = "macos")]
     // SAFETY: public SDL2 signatures; the view and its layer live as long as the window.

@@ -6,11 +6,17 @@
 /build/
 target/
 /dist/
+third_party/
+ios/local.env
 *.exe
 *.dll
 *.so
+*.a
 *.pdb
 *.apk
+*.ipa
+*.app
+*.mobileprovision
 *.keystore
 __pycache__/
 *.pyc

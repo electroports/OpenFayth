@@ -45,9 +45,9 @@ pub fn folder() -> Option<PathBuf> {
     Some(inside.to_path_buf())
 }
 
-/// To call first in `main`. Does nothing when a script, a test or the Android application already gave the disc image.
+/// To call first in `main`. Does nothing when a script, a test or the mobile application already gave the disc image.
 pub fn prepare() -> Result<(), String> {
-    if cfg!(target_os = "android") || std::env::var_os("FFX_ISO").is_some() || std::env::args_os().len() > 1 { return Ok(()); }
+    if cfg!(any(target_os = "android", target_os = "ios")) || std::env::var_os("FFX_ISO").is_some() || std::env::args_os().len() > 1 { return Ok(()); }
     let Some(folder) = folder() else { return Ok(()) };
     let start = parse(&std::fs::read_to_string(folder.join(FILE)).unwrap_or_default());
     // Saves, settings and SDL2 are in the folder of the game.

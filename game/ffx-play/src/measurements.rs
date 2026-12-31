@@ -20,7 +20,7 @@ impl Measurements {
 }
 
 /// Total computing time and resident bytes.
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos", target_os = "ios")))]
 fn processus() -> Option<(Duration, u64)> {
     let state_value = std::fs::read_to_string("/proc/self/stat").ok()?;
     // The program name, in parentheses, may contain spaces.
@@ -30,6 +30,44 @@ fn processus() -> Option<(Duration, u64)> {
     let status = std::fs::read_to_string("/proc/self/status").ok()?;
     let ko: u64 = status.lines().find_map(|l| l.strip_prefix("VmRSS:"))?.split_whitespace().next()?.parse().ok()?;
     Some((time_value, ko << 10))
+}
+
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+fn processus() -> Option<(Duration, u64)> {
+    #[repr(C)]
+    #[derive(Default)]
+    struct TimeVal { tv_sec: i64, tv_usec: i32, _pad: i32 }
+    #[repr(C)]
+    struct Rusage { ru_utime: TimeVal, ru_stime: TimeVal, _rest: [i64; 14] }
+    #[repr(C)]
+    #[derive(Default)]
+    struct MachTaskBasicInfo {
+        virtual_size: u64,
+        resident_size: u64,
+        resident_size_max: u64,
+        user_time: [u32; 2],
+        system_time: [u32; 2],
+        policy: i32,
+        suspend_count: i32,
+    }
+    const RUSAGE_SELF: i32 = 0;
+    const MACH_TASK_BASIC_INFO: u32 = 20;
+    extern "C" {
+        static mach_task_self_: u32;
+        fn getrusage(who: i32, usage: *mut Rusage) -> i32;
+        fn task_info(target_task: u32, flavor: u32, task_info_out: *mut MachTaskBasicInfo, task_info_out_cnt: *mut u32) -> i32;
+    }
+    // SAFETY: POD structs with exact Darwin arm64/x86_64 ABI layout.
+    unsafe {
+        let mut ru: Rusage = std::mem::zeroed();
+        if getrusage(RUSAGE_SELF, &mut ru) != 0 { return None; }
+        let us = (ru.ru_utime.tv_sec.max(0) as u64 + ru.ru_stime.tv_sec.max(0) as u64) * 1_000_000
+            + ru.ru_utime.tv_usec.max(0) as u64 + ru.ru_stime.tv_usec.max(0) as u64;
+        let mut info = MachTaskBasicInfo::default();
+        let mut count = (std::mem::size_of::<MachTaskBasicInfo>() / std::mem::size_of::<u32>()) as u32;
+        if task_info(mach_task_self_, MACH_TASK_BASIC_INFO, &mut info, &mut count) != 0 { return None; }
+        Some((Duration::from_micros(us), info.resident_size))
+    }
 }
 
 #[cfg(windows)]

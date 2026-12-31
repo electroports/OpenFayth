@@ -558,6 +558,7 @@ impl Drop for WavOut {
 
 /// SDL2 output loaded dynamically: no development library
 /// is needed, only `libSDL2-2.0.so.0` (or `libSDL2.so`) at run time.
+#[cfg(not(target_os = "ios"))]
 pub struct SdlAudio {
     lib: libloading::Library,
     /// Opened device; 0 = lost, reopening pending (SDL ignores the calls on 0).
@@ -568,6 +569,7 @@ pub struct SdlAudio {
     state_value: Option<unsafe extern "C" fn(u32) -> i32>,
 }
 
+#[cfg(not(target_os = "ios"))]
 type FnPutInFile = unsafe extern "C" fn(u32, *const std::ffi::c_void, u32) -> i32;
 /// `SDL_GetAudioDeviceStatus`: 0 = stopped, so unplugged for a device never paused.
 const SDL_AUDIO_STOPPED: i32 = 0;
@@ -589,6 +591,7 @@ struct AudioSpec {
     userdata: *mut std::ffi::c_void,
 }
 
+#[cfg(not(target_os = "ios"))]
 impl SdlAudio {
     /// Opens an S16 stereo 48 kHz output device (queue).
     pub fn open() -> Result<Self, String> {
@@ -700,6 +703,7 @@ impl SdlAudio {
     }
 }
 
+#[cfg(not(target_os = "ios"))]
 impl Drop for SdlAudio {
     fn drop(&mut self) {
         self.close();
@@ -708,6 +712,139 @@ impl Drop for SdlAudio {
                 f(SDL_INIT_AUDIO);
             }
         }
+    }
+}
+
+/// Static SDL2 audio backend for iOS (linked directly against `libSDL2.a`, no `libloading`).
+#[cfg(target_os = "ios")]
+mod ios_sdl_audio {
+    use super::AudioSpec;
+    use std::ffi::{c_char, c_int, c_void};
+
+    extern "C" {
+        pub fn SDL_InitSubSystem(flags: u32) -> c_int;
+        pub fn SDL_QuitSubSystem(flags: u32);
+        pub fn SDL_OpenAudioDevice(
+            device: *const c_char,
+            iscapture: c_int,
+            desired: *const AudioSpec,
+            obtained: *mut AudioSpec,
+            allowed_changes: u32,
+        ) -> u32;
+        pub fn SDL_PauseAudioDevice(dev: u32, pause_on: c_int);
+        pub fn SDL_CloseAudioDevice(dev: u32);
+        pub fn SDL_GetQueuedAudioSize(dev: u32) -> u32;
+        pub fn SDL_QueueAudio(dev: u32, data: *const c_void, len: u32) -> c_int;
+        pub fn SDL_GetAudioDeviceStatus(dev: u32) -> c_int;
+        pub fn SDL_GetError() -> *const c_char;
+    }
+}
+
+#[cfg(target_os = "ios")]
+static IOS_AUDIO_DEV: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// Pauses or resumes the active iOS SDL audio device on background/foreground transitions.
+#[cfg(target_os = "ios")]
+pub fn set_ios_audio_paused(paused: bool) {
+    let dev = IOS_AUDIO_DEV.load(std::sync::atomic::Ordering::Relaxed);
+    if dev != 0 {
+        unsafe { ios_sdl_audio::SDL_PauseAudioDevice(dev, if paused { 1 } else { 0 }) };
+    }
+}
+
+#[cfg(target_os = "ios")]
+pub struct SdlAudio {
+    dev: u32,
+}
+
+#[cfg(target_os = "ios")]
+impl SdlAudio {
+    pub fn open() -> Result<Self, String> {
+        unsafe {
+            if ios_sdl_audio::SDL_InitSubSystem(SDL_INIT_AUDIO) != 0 {
+                return Err(format!("SDL_InitSubSystem(AUDIO): {}", Self::sdl_error()));
+            }
+            let dev = Self::open_peripheral()?;
+            IOS_AUDIO_DEV.store(dev, std::sync::atomic::Ordering::Relaxed);
+            Ok(SdlAudio { dev })
+        }
+    }
+
+    fn open_peripheral() -> Result<u32, String> {
+        unsafe {
+            let want = AudioSpec {
+                freq: OUT_RATE as i32,
+                format: AUDIO_S16LSB,
+                channels: 2,
+                silence: 0,
+                samples: 1024,
+                padding: 0,
+                size: 0,
+                callback: std::ptr::null_mut(),
+                userdata: std::ptr::null_mut(),
+            };
+            let mut have = AudioSpec { ..want };
+            let dev = ios_sdl_audio::SDL_OpenAudioDevice(std::ptr::null(), 0, &want, &mut have, 0);
+            if dev == 0 {
+                return Err(format!("SDL_OpenAudioDevice: {}", Self::sdl_error()));
+            }
+            ios_sdl_audio::SDL_PauseAudioDevice(dev, 0);
+            Ok(dev)
+        }
+    }
+
+    fn lost(&self) -> bool {
+        self.dev == 0 || unsafe { ios_sdl_audio::SDL_GetAudioDeviceStatus(self.dev) } == SDL_AUDIO_STOPPED
+    }
+
+    fn reopen(&mut self) -> bool {
+        self.close();
+        self.dev = Self::open_peripheral().unwrap_or(0);
+        IOS_AUDIO_DEV.store(self.dev, std::sync::atomic::Ordering::Relaxed);
+        self.dev != 0
+    }
+
+    fn close(&mut self) {
+        if self.dev == 0 {
+            return;
+        }
+        unsafe { ios_sdl_audio::SDL_CloseAudioDevice(self.dev) };
+        self.dev = 0;
+        IOS_AUDIO_DEV.store(0, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    fn sdl_error() -> String {
+        unsafe {
+            let p = ios_sdl_audio::SDL_GetError();
+            if p.is_null() {
+                String::new()
+            } else {
+                std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned()
+            }
+        }
+    }
+
+    pub fn queued(&self) -> u32 {
+        if self.dev == 0 {
+            return 0;
+        }
+        unsafe { ios_sdl_audio::SDL_GetQueuedAudioSize(self.dev) }
+    }
+
+    pub fn push(&mut self, samples: &[i16]) -> bool {
+        if samples.is_empty() || self.dev == 0 {
+            return true;
+        }
+        let bytes = std::mem::size_of_val(samples) as u32;
+        unsafe { ios_sdl_audio::SDL_QueueAudio(self.dev, samples.as_ptr() as *const std::ffi::c_void, bytes) == 0 }
+    }
+}
+
+#[cfg(target_os = "ios")]
+impl Drop for SdlAudio {
+    fn drop(&mut self) {
+        self.close();
+        unsafe { ios_sdl_audio::SDL_QuitSubSystem(SDL_INIT_AUDIO) };
     }
 }
 

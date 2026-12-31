@@ -12,7 +12,7 @@ path = "src/main.rs"
 [lib]
 name = "main"
 path = "src/lib.rs"
-crate-type = ["cdylib"]
+crate-type = ["cdylib", "staticlib"]
 
 [features]
 # Runtime diagnostic probes.
@@ -30,17 +30,19 @@ ffx-fmv = { path = "../../crates/ffx-fmv" }
 ffx-scenery = { path = "../../crates/ffx-scenery" }
 ffx-assets = { path = "../../crates/ffx-assets" }
 wgpu = { version = "24", default-features = false, features = ["wgsl"] }
-# SDL2 is loaded at run time (nothing linked at build time).
-libloading = "0.8"
 # Optional background of the launcher page.
 png = "0.18"
 # The archive of an update.
 flate2 = "1"
 # Text: embedded fonts.
 fontdue = "0.9"
-# Dispatch loop of the engine; the game code is loaded at run time (`game_code.rs`).
+# Dispatch loop of the engine; the game code is loaded at run time (`game_code.rs`) on desktop/Android and statically linked on iOS.
 ffx-dispatch = { path = "../../crates/dispatch" }
 game-abi = { path = "../../crates/game-abi" }
 
-[target.'cfg(target_os = "macos")'.dependencies]
+# SDL2 and game_code are loaded at run time on desktop/Android, statically linked on iOS.
+[target.'cfg(not(target_os = "ios"))'.dependencies]
+libloading = "0.8"
+
+[target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
 wgpu = { version = "24", default-features = false, features = ["wgsl", "metal"] }
